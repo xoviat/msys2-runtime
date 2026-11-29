@@ -107,6 +107,20 @@ OUT=$(./mxc_gitbash_run.exe "\"$QPRIV\" -c 'for i in 1 2 3; do echo n=\$i; done;
 echo "$OUT" | grep -A4 "stdout" | head -5
 echo "$OUT" | get_stdout | grep -q "COMPOUND_OK" && ok "compound script inside mxc sandbox" || bad "compound script inside mxc"
 
+# cd to a path that is readable (readonly grant covers C:\Windows) but
+# NOT read-write: cygwin's cwdstuff::set used to open it with
+# FILE_DIRECTORY_FILE|FILE_TRAVERSE, which the sandbox denies outside
+# the readwrite roots (mxc's PSEC filesystem policy) -> "cd: Permission
+# denied".  The runtime now retries without FILE_DIRECTORY_FILE.
+# C:\Windows\Tasks is probe-confirmed to fail the strict open and pass
+# the plain open under this policy; outside the sandbox both opens
+# succeed, so this is a pure in-sandbox regression test.
+step "mxc run: cd to a readonly path outside the granted roots"
+OUT=$(./mxc_gitbash_run.exe "\"$QPRIV\" -c 'cd /c/Windows/Tasks && pwd && echo CDOK'" 2>&1)
+echo "$OUT" | grep -A4 "stdout" | head -5
+echo "$OUT" | get_stdout | grep -q "CDOK" && ok "cd outside granted roots in mxc sandbox" || bad "cd outside granted roots in mxc"
+echo "$OUT" | grep -q "Exited(0)" && ok "cd exit 0 in sandbox" || bad "cd exit code in sandbox"
+
 # 4. The residual fork-failure scenario (FORK_FAILURES.md, tools/repro-fork):
 # sustained fork churn in one long-lived bash.  Before the runtime retry
 # fix this failed 5/5 rounds at n=500 (6/6 at n=100) with the verbatim
