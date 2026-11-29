@@ -5213,6 +5213,24 @@ cwdstuff::set (path_conv *nat_cwd, const char *posix_cwd)
 			   | FILE_SYNCHRONOUS_IO_NONALERT);
       if (status == STATUS_ACCESS_DENIED)
 	{
+	  /* Sandboxed execution environments (e.g. the mxc
+	     ProcessContainer) deny FILE_DIRECTORY_FILE opens that
+	     request FILE_TRAVERSE on paths outside their granted
+	     roots, even when the DACL grants the access; the very
+	     same open succeeds without FILE_DIRECTORY_FILE.  chdir()
+	     already verified the target is a directory and this
+	     handle is only used as a RootDirectory base for relative
+	     opens (Win32 fast cwd, stackdump file), so retry without
+	     the flag before falling back to the backup-intent open
+	     below.  Outside such sandboxes SeAccessCheck ignores
+	     create options, so this retry cannot succeed where the
+	     first attempt failed and behaviour is unchanged. */
+	  status = NtOpenFile (&h, SYNCHRONIZE | FILE_TRAVERSE, &attr, &io,
+			       FILE_SHARE_VALID_FLAGS,
+			       FILE_SYNCHRONOUS_IO_NONALERT);
+	}
+      if (status == STATUS_ACCESS_DENIED)
+	{
 	  status = NtOpenFile (&h, SYNCHRONIZE | FILE_TRAVERSE, &attr, &io,
 			       FILE_SHARE_VALID_FLAGS,
 			       FILE_DIRECTORY_FILE
