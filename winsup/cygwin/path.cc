@@ -5211,23 +5211,28 @@ cwdstuff::set (path_conv *nat_cwd, const char *posix_cwd)
 			   FILE_SHARE_VALID_FLAGS,
 			   FILE_DIRECTORY_FILE
 			   | FILE_SYNCHRONOUS_IO_NONALERT);
-      if (status == STATUS_ACCESS_DENIED)
+      if (status == STATUS_ACCESS_DENIED && appcontainer_sid ())
 	{
-	  /* Sandboxed execution environments (e.g. the mxc
-	     ProcessContainer) deny FILE_DIRECTORY_FILE opens that
-	     request FILE_TRAVERSE on paths outside their granted
-	     roots, even when the DACL grants the access; the very
-	     same open succeeds without FILE_DIRECTORY_FILE.  chdir()
-	     already verified the target is a directory and this
-	     handle is only used as a RootDirectory base for relative
-	     opens (Win32 fast cwd, stackdump file), so retry without
-	     the flag before falling back to the backup-intent open
-	     below.  Outside such sandboxes SeAccessCheck ignores
-	     create options, so this retry cannot succeed where the
-	     first attempt failed and behaviour is unchanged. */
-	  status = NtOpenFile (&h, SYNCHRONIZE | FILE_TRAVERSE, &attr, &io,
+	  /* Inside an AppContainer (e.g. MXC's ProcessContainer),
+	     read-class access to a directory outside the process's
+	     read-write roots does not imply FILE_TRAVERSE: unless
+	     the DACL grants the package an explicit ACE (C:\Windows
+	     has one for ALL APPLICATION PACKAGES, subdirectories
+	     usually do not), the traverse bit is denied although
+	     opendir() and stat() succeed on the same directory.
+	     This handle is only used as a RootDirectory base for
+	     relative opens (Win32 fast cwd, stackdump file), which
+	     need no traverse right, and chdir() already verified the
+	     target is a directory; retry with SYNCHRONIZE only,
+	     keeping FILE_DIRECTORY_FILE (also preserving the
+	     NOT_A_DIRECTORY failure if the target is raced into a
+	     non-directory).  Gated on appcontainer_sid() like the
+	     pipe-namespace fallback, so processes outside an
+	     AppContainer keep the exact previous behaviour. */
+	  status = NtOpenFile (&h, SYNCHRONIZE, &attr, &io,
 			       FILE_SHARE_VALID_FLAGS,
-			       FILE_SYNCHRONOUS_IO_NONALERT);
+			       FILE_DIRECTORY_FILE
+			       | FILE_SYNCHRONOUS_IO_NONALERT);
 	}
       if (status == STATUS_ACCESS_DENIED)
 	{
