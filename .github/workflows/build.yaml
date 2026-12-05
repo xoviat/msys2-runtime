@@ -158,11 +158,14 @@ jobs:
           /usr/bin/timeout 5 /usr/bin/true
           echo pipe-ok | /usr/bin/cat
           (cd /c/Windows && echo cd-ok)
+          # Diagnostic: distinguishes "grant not effective" (ls-tasks-fail)
+          # from "directory open denied" (ls-tasks-ok, no cd-tasks-ok).
+          ls -d /c/Windows/Tasks >/dev/null 2>&1 && echo ls-tasks-ok || echo ls-tasks-fail
           (cd /c/Windows/Tasks && echo cd-tasks-ok)
           echo probe-done
           EOF
           cat >aslr/soak.sh <<-\EOF
-          expect=$'child started\npipe-ok\ncd-ok\ncd-tasks-ok\nprobe-done'
+          expect=$'child started\npipe-ok\ncd-ok\nls-tasks-ok\ncd-tasks-ok\nprobe-done'
           bad=0
           for ((i = 1; i <= $1; i++)); do
             out=$(/usr/bin/bash --noprofile --norc /probe.sh 2>&1)
@@ -194,7 +197,12 @@ jobs:
               cwd = $root
               timeout = 300000
             }
-            filesystem = @{ readwritePaths = @($root); readonlyPaths = @('C:\Windows') }
+            # Drive-root read grant, matching production (pig-bg-tasks
+            # READONLY_ROOT="C:\").  Scoped readonly grants only cover file
+            # opens; chdir() must open the directory itself (E4: drive-root
+            # grant enumerates, scoped grants do not).  Writes stay confined
+            # to readwritePaths (E5).
+            filesystem = @{ readwritePaths = @($root); readonlyPaths = @('C:\') }
             network = [ordered]@{
               egress = @{ default = 'deny' }
               ingress = @{ default = 'deny'; hostLoopback = 'deny' }
