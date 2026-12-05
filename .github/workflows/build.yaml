@@ -158,10 +158,11 @@ jobs:
           /usr/bin/timeout 5 /usr/bin/true
           echo pipe-ok | /usr/bin/cat
           (cd /c/Windows && echo cd-ok)
+          (cd /c/Windows/Tasks && echo cd-tasks-ok)
           echo probe-done
           EOF
           cat >aslr/soak.sh <<-\EOF
-          expect=$'child started\npipe-ok\ncd-ok\nprobe-done'
+          expect=$'child started\npipe-ok\ncd-ok\ncd-tasks-ok\nprobe-done'
           bad=0
           for ((i = 1; i <= $1; i++)); do
             out=$(/usr/bin/bash --noprofile --norc /probe.sh 2>&1)
@@ -193,7 +194,7 @@ jobs:
               cwd = $root
               timeout = 300000
             }
-            filesystem = @{ readwritePaths = @($root) }
+            filesystem = @{ readwritePaths = @($root); readonlyPaths = @('C:\Windows') }
             network = [ordered]@{
               egress = @{ default = 'deny' }
               ingress = @{ default = 'deny'; hostLoopback = 'deny' }
