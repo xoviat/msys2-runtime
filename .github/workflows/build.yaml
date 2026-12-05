@@ -157,15 +157,20 @@ jobs:
           /usr/bin/bash --noprofile --norc -c 'echo child started'
           /usr/bin/timeout 5 /usr/bin/true
           echo pipe-ok | /usr/bin/cat
-          (cd /c/Windows && echo cd-ok)
-          # Diagnostic: distinguishes "grant not effective" (ls-tasks-fail)
-          # from "directory open denied" (ls-tasks-ok, no cd-tasks-ok).
-          ls -d /c/Windows/Tasks >/dev/null 2>&1 && echo ls-tasks-ok || echo ls-tasks-fail
-          (cd /c/Windows/Tasks && echo cd-tasks-ok)
+          # Builtin-only diagnostics (no external tools: the private runtime
+          # ships no ls, and PATH is the profile default without
+          # inheritDefaultEnv).  Localizes the denial: stat vs enumerate vs
+          # file-open vs cd-open.
+          test -d /c/Windows && echo stat-win-ok || echo stat-win-fail
+          test -d /c/Windows/Tasks && echo stat-tasks-ok || echo stat-tasks-fail
+          (exec 3< /c/Windows/System32/ntoskrnl.exe) && echo fileread-ok || echo fileread-fail
+          set -- /c/Windows/* && test -e "$1" && echo glob-ok || echo glob-fail
+          (cd /c/Windows && echo cd-ok) || echo cd-win-fail
+          (cd /c/Windows/Tasks && echo cd-tasks-ok) || echo cd-tasks-fail
           echo probe-done
           EOF
           cat >aslr/soak.sh <<-\EOF
-          expect=$'child started\npipe-ok\ncd-ok\nls-tasks-ok\ncd-tasks-ok\nprobe-done'
+          expect=$'child started\npipe-ok\nstat-win-ok\nstat-tasks-ok\nfileread-ok\nglob-ok\ncd-ok\ncd-tasks-ok\nprobe-done'
           bad=0
           for ((i = 1; i <= $1; i++)); do
             out=$(/usr/bin/bash --noprofile --norc /probe.sh 2>&1)
@@ -209,6 +214,10 @@ jobs:
             }
             ui = @{ disable = $false }
           } | ConvertTo-Json -Depth 5 | Set-Content -Encoding ascii policy.json
+          # Log the exact policy (PowerShell single-element array pitfalls) and
+          # the tier wxc-exec picks on this host (dscho's appcontainer-dacl?).
+          Get-Content .\policy.json | Write-Output
+          & .\node_modules\@microsoft\mxc-sdk\bin\x64\wxc-exec.exe --probe 2>&1 | Select-Object -First 30 | Write-Output
           & .\node_modules\@microsoft\mxc-sdk\bin\x64\wxc-exec.exe policy.json 2>&1 | Tee-Object output.log
           if ($LASTEXITCODE -ne 0 -or -not (Select-String -Quiet -SimpleMatch '0/20 runs failed' output.log)) {
             throw "wxc-exec exited with $LASTEXITCODE, or runs failed"
